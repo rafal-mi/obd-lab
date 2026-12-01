@@ -44,7 +44,11 @@ import com.example.obdlab.obd.EngineRpm
 import com.example.obdlab.obd.UsbObdTransport
 import com.example.obdlab.ui.theme.OBDLabTheme
 import kotlinx.coroutines.launch
-import androidx.activity.compose.BackHandler
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import com.example.obdlab.navigation.ObdDestination
 import androidx.compose.foundation.verticalScroll
 import com.example.obdlab.obd.DiagnosticSessionManager
 import com.example.obdlab.obd.SimulationTransport
@@ -152,7 +156,18 @@ private fun ObdTerminal(
     val state by connection.state.collectAsState()
     val connected = state is DiagnosticSessionManager.State.Connected
     val discovery = remember { DiscoveryState() }
-    var screen by remember { mutableStateOf(AppScreen.Home) }
+    val backStack = rememberNavBackStack(ObdDestination.Home)
+    val screen = backStack.last()
+    fun goBack() {
+        if (screen == ObdDestination.Accelerator) {
+            if (accelerator.running.value) {
+                accelerator.stopRequested.value = true
+                return
+            }
+            if (accelerator.saving.value) return
+        }
+        if (!busy && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
     var commandText by remember { mutableStateOf("ATI") }
     var nextId by remember { mutableIntStateOf(0) }
     val entries = remember { mutableStateListOf<TerminalEntry>() }
@@ -224,10 +239,6 @@ private fun ObdTerminal(
         }
     }
 
-    BackHandler(enabled = screen != AppScreen.Home && screen != AppScreen.Accelerator) {
-        if (!busy) screen = AppScreen.Home
-    }
-
     Column(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(12.dp),
@@ -235,28 +246,35 @@ private fun ObdTerminal(
     ) {
         Text("OBD Lab", style = MaterialTheme.typography.headlineSmall)
         Text(state.description, color = MaterialTheme.colorScheme.secondary)
-        if (screen != AppScreen.Home && screen != AppScreen.Accelerator) {
-            OutlinedButton(enabled = !busy, onClick = { screen = AppScreen.Home }) { Text("Home") }
+        if (screen != ObdDestination.Home && screen != ObdDestination.Accelerator) {
+            OutlinedButton(enabled = !busy, onClick = { goBack() }) { Text("Home") }
         }
         HorizontalDivider()
-        when (screen) {
-        AppScreen.Home -> {
-            Button(onClick = { screen = AppScreen.Connection }, modifier = Modifier.fillMaxWidth()) { Text("Connection") }
-            Button(onClick = { screen = AppScreen.Console }, modifier = Modifier.fillMaxWidth()) { Text("Diagnostic console") }
-            Button(onClick = { screen = AppScreen.Accelerator }, modifier = Modifier.fillMaxWidth()) { Text("Accelerator diagnostics") }
-            Button(onClick = { screen = AppScreen.Discovery }, modifier = Modifier.fillMaxWidth()) { Text("Vehicle discovery") }
-            Button(onClick = { screen = AppScreen.Recordings }, modifier = Modifier.fillMaxWidth()) { Text("Recorded files") }
+        NavDisplay(
+            backStack = backStack,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            onBack = { goBack() },
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+            entryProvider = entryProvider {
+        entry<ObdDestination.Home> {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { backStack.add(ObdDestination.Connection) }, modifier = Modifier.fillMaxWidth()) { Text("Connection") }
+            Button(onClick = { backStack.add(ObdDestination.Console) }, modifier = Modifier.fillMaxWidth()) { Text("Diagnostic console") }
+            Button(onClick = { backStack.add(ObdDestination.Accelerator) }, modifier = Modifier.fillMaxWidth()) { Text("Accelerator diagnostics") }
+            Button(onClick = { backStack.add(ObdDestination.Discovery) }, modifier = Modifier.fillMaxWidth()) { Text("Vehicle discovery") }
+            Button(onClick = { backStack.add(ObdDestination.Recordings) }, modifier = Modifier.fillMaxWidth()) { Text("Recorded files") }
         }
-        AppScreen.Discovery -> VehicleDiscoveryScreen(connection, discovery)
-        AppScreen.Recordings -> RecordedFilesScreen()
-        AppScreen.Accelerator -> {
+        }
+        entry<ObdDestination.Discovery> { VehicleDiscoveryScreen(connection, discovery) }
+        entry<ObdDestination.Recordings> { RecordedFilesScreen() }
+        entry<ObdDestination.Accelerator> {
             AcceleratorDiagnosticsScreen(
                 connection = connection,
                 recording = accelerator,
-                onBack = { screen = AppScreen.Home }
+                onBack = { goBack() }
             )
         }
-        AppScreen.Connection -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        entry<ObdDestination.Connection> { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (connected) {
                 Button(enabled = !busy, onClick = { scope.launch { connection.disconnect() } }) { Text("Disconnect") }
             }
@@ -299,7 +317,9 @@ private fun ObdTerminal(
                 }) { Text("Connect " + label) }
             }
         }
-        AppScreen.Console -> {
+        }
+        entry<ObdDestination.Console> {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Diagnostic Console", style = MaterialTheme.typography.titleMedium)
             if (!connected) Text("Connect an adapter or simulator to send commands.")
             HorizontalDivider()
@@ -351,9 +371,9 @@ private fun ObdTerminal(
                 onClick = { send(commandText.trim()) },
                 modifier = Modifier.align(Alignment.End)
             ) { Text(if (busy) "Working…" else "Send") }
+            }
         }
-        }
+            }
+        )
     }
 }
-
-private enum class AppScreen { Home, Connection, Console, Accelerator, Recordings, Discovery }

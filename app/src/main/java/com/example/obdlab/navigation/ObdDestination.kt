@@ -10,5 +10,6 @@ sealed interface ObdDestination : NavKey {
     @Serializable data object Console : ObdDestination
     @Serializable data object Accelerator : ObdDestination
     @Serializable data object Recordings : ObdDestination
+    @Serializable data object FaultCodes : ObdDestination
     @Serializable data object Discovery : ObdDestination
 }

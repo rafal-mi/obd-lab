@@ -156,6 +156,7 @@ private fun ObdTerminal(
     val state by connection.state.collectAsState()
     val connected = state is DiagnosticSessionManager.State.Connected
     val discovery = remember { DiscoveryState() }
+    val faultLog = remember { FaultLogState() }
     val backStack = rememberNavBackStack(ObdDestination.Home)
     val screen = backStack.last()
     fun goBack() {
@@ -262,10 +263,12 @@ private fun ObdTerminal(
             Button(onClick = { backStack.add(ObdDestination.Console) }, modifier = Modifier.fillMaxWidth()) { Text("Diagnostic console") }
             Button(onClick = { backStack.add(ObdDestination.Accelerator) }, modifier = Modifier.fillMaxWidth()) { Text("Accelerator diagnostics") }
             Button(onClick = { backStack.add(ObdDestination.Discovery) }, modifier = Modifier.fillMaxWidth()) { Text("Vehicle discovery") }
+            Button(onClick = { backStack.add(ObdDestination.FaultCodes) }, modifier = Modifier.fillMaxWidth()) { Text("Fault codes") }
             Button(onClick = { backStack.add(ObdDestination.Recordings) }, modifier = Modifier.fillMaxWidth()) { Text("Recorded files") }
         }
         }
         entry<ObdDestination.Discovery> { VehicleDiscoveryScreen(connection, discovery) }
+        entry<ObdDestination.FaultCodes> { FaultCodesScreen(connection, faultLog) }
         entry<ObdDestination.Recordings> { RecordedFilesScreen() }
         entry<ObdDestination.Accelerator> {
             AcceleratorDiagnosticsScreen(

@@ -245,8 +245,12 @@ private fun ObdTerminal(
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("OBD Lab", style = MaterialTheme.typography.headlineSmall)
-        Text(state.description, color = MaterialTheme.colorScheme.secondary)
+        Text("OBD LAB", style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        if (screen != ObdDestination.Home) {
+            Text(state.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (screen != ObdDestination.Home && screen != ObdDestination.Accelerator) {
             OutlinedButton(enabled = !busy, onClick = { goBack() }) { Text("Home") }
         }
@@ -258,14 +262,7 @@ private fun ObdTerminal(
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
             entryProvider = entryProvider {
         entry<ObdDestination.Home> {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { backStack.add(ObdDestination.Connection) }, modifier = Modifier.fillMaxWidth()) { Text("Connection") }
-            Button(onClick = { backStack.add(ObdDestination.Console) }, modifier = Modifier.fillMaxWidth()) { Text("Diagnostic console") }
-            Button(onClick = { backStack.add(ObdDestination.Accelerator) }, modifier = Modifier.fillMaxWidth()) { Text("Accelerator diagnostics") }
-            Button(onClick = { backStack.add(ObdDestination.Discovery) }, modifier = Modifier.fillMaxWidth()) { Text("Vehicle discovery") }
-            Button(onClick = { backStack.add(ObdDestination.FaultCodes) }, modifier = Modifier.fillMaxWidth()) { Text("Fault codes") }
-            Button(onClick = { backStack.add(ObdDestination.Recordings) }, modifier = Modifier.fillMaxWidth()) { Text("Recorded files") }
-        }
+            AutomotiveHome(state, busy) { destination -> backStack.add(destination) }
         }
         entry<ObdDestination.Discovery> { VehicleDiscoveryScreen(connection, discovery) }
         entry<ObdDestination.FaultCodes> { FaultCodesScreen(connection, faultLog) }
@@ -378,5 +375,82 @@ private fun ObdTerminal(
         }
             }
         )
+    }
+}
+
+
+@Composable
+private fun AutomotiveHome(
+    state: DiagnosticSessionManager.State,
+    busy: Boolean,
+    navigate: (ObdDestination) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val connected = state is DiagnosticSessionManager.State.Connected
+    val statusColor = if (state is DiagnosticSessionManager.State.Lost) colors.error
+        else if (connected) colors.primary else colors.onSurfaceVariant
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Vehicle dashboard", style = MaterialTheme.typography.headlineMedium)
+        Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("DIAGNOSTIC LINK", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                Text(state.description, style = MaterialTheme.typography.titleLarge, color = statusColor)
+                Text(if (connected) "Adapter ready for diagnostic requests"
+                    else "Connect a vehicle adapter or use the simulator.",
+                    color = colors.onSurfaceVariant)
+                Button(onClick = { navigate(ObdDestination.Connection) }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (connected) "Manage connection" else "Connect adapter")
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("ENGINE SPEED", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(116.dp)) {
+                    val diameter = minOf(size.width * 0.8f, size.height * 1.65f)
+                    val origin = androidx.compose.ui.geometry.Offset((size.width - diameter) / 2f, 8.dp.toPx())
+                    drawArc(colors.outline, 180f, 180f, false, origin,
+                        androidx.compose.ui.geometry.Size(diameter, diameter),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    for (i in 0..12) {
+                        val angle = Math.PI + i * Math.PI / 12
+                        val radius = diameter / 2
+                        val center = origin + androidx.compose.ui.geometry.Offset(radius, radius)
+                        val direction = androidx.compose.ui.geometry.Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
+                        drawLine(colors.onSurfaceVariant, center + direction * (radius - 10.dp.toPx()),
+                            center + direction * (radius - (if (i % 3 == 0) 22.dp else 15.dp).toPx()), 2.dp.toPx())
+                    }
+                }
+                Text("— RPM", style = MaterialTheme.typography.headlineLarge, color = colors.primary)
+                Text("No live sample • use the diagnostic console", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            }
+        }
+        Text("Diagnostic tools", style = MaterialTheme.typography.titleLarge)
+        DashboardTile("Vehicle discovery", "Inspect supported PIDs and ECU capabilities", "01") { navigate(ObdDestination.Discovery) }
+        DashboardTile("Fault codes", "Read diagnostic trouble codes", "02") { navigate(ObdDestination.FaultCodes) }
+        DashboardTile("Accelerator diagnostics", "Record and inspect pedal signals", "03") { navigate(ObdDestination.Accelerator) }
+        DashboardTile("Diagnostic console", "Raw AT and OBD-II commands", "04") { navigate(ObdDestination.Console) }
+        DashboardTile("Recorded files", "Review saved diagnostic recordings", "05") { navigate(ObdDestination.Recordings) }
+    }
+}
+
+@Composable
+private fun DashboardTile(title: String, subtitle: String, index: String, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(index, color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Monospace)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }

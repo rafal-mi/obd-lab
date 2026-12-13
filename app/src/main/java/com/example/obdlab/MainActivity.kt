@@ -245,12 +245,14 @@ private fun ObdTerminal(
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (screen != ObdDestination.Console) {
         Text("OBD Lab", style = MaterialTheme.typography.headlineSmall)
         Text(state.description, color = MaterialTheme.colorScheme.secondary)
         if (screen != ObdDestination.Home && screen != ObdDestination.Accelerator) {
             OutlinedButton(enabled = !busy, onClick = { goBack() }) { Text("Home") }
         }
         HorizontalDivider()
+        }
         NavDisplay(
             backStack = backStack,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -323,7 +325,15 @@ private fun ObdTerminal(
         }
         entry<ObdDestination.Console> {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Diagnostic Console", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = !busy, onClick = { goBack() }) { Text("Home") }
+                Text("Diagnostic Console", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("OBD diagnostic log", entries.joinToString("\n") { "${it.timestamp} ${it.kind}: ${it.value}" }))
+                }, enabled = entries.isNotEmpty()) { Text("Copy") }
+            }
+            Text(if (connected) "Adapter connected" else state.description, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
             if (!connected) Text("Connect an adapter or simulator to send commands.")
             HorizontalDivider()
             val listState = rememberLazyListState()
@@ -349,10 +359,6 @@ private fun ObdTerminal(
                     }
                 }
             }
-            OutlinedButton(onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("OBD diagnostic log", entries.joinToString("\n") { "${it.timestamp} ${it.kind}: ${it.value}" }))
-            }, enabled = entries.isNotEmpty()) { Text("Copy log") }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DiagnosticCommands.presets.forEach { cmd ->
                     OutlinedButton(enabled = connected && !busy, onClick = { send(cmd) }) {
@@ -360,6 +366,7 @@ private fun ObdTerminal(
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = commandText,
                 onValueChange = { commandText = it },
@@ -367,13 +374,14 @@ private fun ObdTerminal(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send(commandText.trim()) }),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             )
             Button(
                 enabled = connected && !busy && commandText.isNotBlank(),
                 onClick = { send(commandText.trim()) },
-                modifier = Modifier.align(Alignment.End)
+                modifier = Modifier.wrapContentWidth()
             ) { Text(if (busy) "Working…" else "Send") }
+            }
             }
         }
             }

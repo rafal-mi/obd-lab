@@ -8,15 +8,16 @@ class SimulationTransport(private val focus2007: Boolean = false) : ObdTransport
     private var connected = false
     private var response = byteArrayOf()
     private var step = 0
+    private var rpmStep = 0
     private var headers = false
-    override suspend fun connect() { connected = true; step = 0 }
+    override suspend fun connect() { connected = true; step = 0; rpmStep = 0 }
     override suspend fun disconnect() { connected = false; response = byteArrayOf() }
     override suspend fun write(bytes: ByteArray) {
         check(connected)
         val cmd = bytes.toString(Charsets.US_ASCII).trim().uppercase(Locale.ROOT)
         val pedal = (127.5 * (1 - cos(step * Math.PI / 80))).toInt().coerceIn(0,255)
         val answer = when (cmd) {
-            "ATZ" -> { headers = false; step = 0; "ELM327 SIMULATION" }
+            "ATZ" -> { headers = false; step = 0; rpmStep = 0; "ELM327 SIMULATION" }
             "ATI" -> "ELM327 SIMULATION"
             "ATH1" -> { headers = true; "OK" }
             "ATH0" -> { headers = false; "OK" }
@@ -28,7 +29,11 @@ class SimulationTransport(private val focus2007: Boolean = false) : ObdTransport
             "0149" -> if (focus2007) "NO DATA" else "41 49 %02X".format(Locale.ROOT, pedal)
             "014A" -> if (focus2007) "NO DATA" else "41 4A %02X".format(Locale.ROOT, pedal / 2)
             "015A" -> if (focus2007) "NO DATA" else { step++; "41 5A %02X".format(Locale.ROOT, pedal) }
-            "010C" -> "41 0C 00 00"
+            "010C" -> if (focus2007) "NO DATA" else {
+                val rpm = (850 + 650 * (1 - cos(rpmStep++ * Math.PI / 10))).toInt()
+                val raw = rpm * 4
+                "41 0C %02X %02X".format(Locale.ROOT, raw / 256, raw % 256)
+            }
             "03" -> if (focus2007) "NO DATA" else "43 00"
             "07" -> if (focus2007) "NO DATA" else "47 00"
             "0A" -> if (focus2007) "NO DATA" else "4A 00"

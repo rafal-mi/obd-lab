@@ -44,6 +44,14 @@ import com.example.obdlab.obd.EngineRpm
 import com.example.obdlab.obd.UsbObdTransport
 import com.example.obdlab.ui.theme.OBDLabTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -159,6 +167,35 @@ private fun ObdTerminal(
     val faultLog = remember { FaultLogState() }
     val backStack = rememberNavBackStack(ObdDestination.Home)
     val screen = backStack.last()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var engineRpm by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(screen, state, lifecycle) {
+        engineRpm = null
+        if (screen != ObdDestination.Home || state !is DiagnosticSessionManager.State.Connected) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (isActive) {
+                    if (!connection.busy.value && connection.state.value == state) {
+                        // Finish an in-flight ELM transaction before releasing the session.
+                        // Cancelling mid-response would leave unread bytes in the transport.
+                        val sample = withContext(NonCancellable) {
+                            try {
+                                connection.exclusive { EngineRpm.decode(command("010C")) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        engineRpm = sample
+                    }
+                    delay(1000)
+                }
+            } finally {
+                engineRpm = null
+            }
+        }
+    }
     fun goBack() {
         if (screen == ObdDestination.Accelerator) {
             if (accelerator.running.value) {
@@ -277,7 +314,7 @@ private fun ObdTerminal(
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
             entryProvider = entryProvider {
         entry<ObdDestination.Home> {
-            AutomotiveHome(state, busy) { destination -> backStack.add(destination) }
+            AutomotiveHome(state, busy, engineRpm) { destination -> backStack.add(destination) }
         }
         entry<ObdDestination.Discovery> { VehicleDiscoveryScreen(connection, discovery) }
         entry<ObdDestination.FaultCodes> { FaultCodesScreen(connection, faultLog) }
@@ -404,6 +441,7 @@ private fun ObdTerminal(
 private fun AutomotiveHome(
     state: DiagnosticSessionManager.State,
     busy: Boolean,
+    engineRpm: Int?,
     navigate: (ObdDestination) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -437,6 +475,12 @@ private fun AutomotiveHome(
                     drawArc(colors.outline, 180f, 180f, false, origin,
                         androidx.compose.ui.geometry.Size(diameter, diameter),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    if (connected && engineRpm != null) {
+                        val sweep = 180f * (engineRpm / 6000f).coerceIn(0f, 1f)
+                        if (sweep > 0f) drawArc(colors.primary, 180f, sweep, false, origin,
+                            androidx.compose.ui.geometry.Size(diameter, diameter),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    }
                     for (i in 0..12) {
                         val angle = Math.PI + i * Math.PI / 12
                         val radius = diameter / 2
@@ -446,8 +490,8 @@ private fun AutomotiveHome(
                             center + direction * (radius - (if (i % 3 == 0) 22.dp else 15.dp).toPx()), 2.dp.toPx())
                     }
                 }
-                Text("— RPM", style = MaterialTheme.typography.headlineLarge, color = colors.primary)
-                Text("No live sample • use the diagnostic console", style = MaterialTheme.typography.bodySmall,
+                Text(if (connected && engineRpm != null) "$engineRpm RPM" else "— RPM", style = MaterialTheme.typography.headlineLarge, color = colors.primary)
+                Text(if (!connected) "Connect an adapter to read engine speed" else if (engineRpm == null) "Waiting for valid RPM data" else "Live PID 010C • gauge 0–6000 RPM", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
             }
         }

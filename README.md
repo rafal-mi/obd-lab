@@ -9,6 +9,20 @@ An independent Android application built with Kotlin and Jetpack Compose, connec
 ![OBD-II](https://img.shields.io/badge/Protocol-OBD--II-167D9A)
 ![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84?logo=android&logoColor=white)
 
+## Application screenshots
+
+Captured on a physical Android device using the integrated synthetic vehicle simulator.
+
+| Live engine dashboard | Diagnostic console |
+| :---: | :---: |
+| <img src="docs/screenshots/dashboard.jpg" width="300" alt="Vehicle dashboard displaying 1117 RPM from PID 010C"> | <img src="docs/screenshots/diagnostic-console.jpg" width="300" alt="Diagnostic console decoding response 41 0C 1A 90 as 1700 RPM"> |
+| Live RPM and connection status | Raw command and response inspection |
+
+| Accelerator recording | Combined accelerator signals |
+| :---: | :---: |
+| <img src="docs/screenshots/accelerator-recording.jpg" width="300" alt="Accelerator recording with live PID readings and sampling statistics"> | <img src="docs/screenshots/accelerator-signals.jpg" width="300" alt="Combined accelerator signal plot over the latest 20 seconds"> |
+| Raw values, percentages and sampling rates | Multichannel time-series visualization |
+
 ## Features
 
 | Feature | Description |

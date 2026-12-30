@@ -66,6 +66,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.example.obdlab.obd.DiagnosticCommands
+import com.example.obdlab.obd.CommunicationTest
+import com.example.obdlab.storage.CommunicationRecordings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -139,7 +141,12 @@ class MainActivity : ComponentActivity() {
 }
 
 
-private data class TerminalEntry(val id: Int, val kind: String, val value: String, val timestamp: String)
+private data class TerminalEntry(
+    val id: Int, val kind: String, val value: String, val timestamp: String,
+    val elapsedMs: Long? = null,
+) {
+    val timing: String get() = elapsedMs?.let { " (${it} ms)" } ?: ""
+}
 
 @Composable
 private fun ObdTerminal(
@@ -160,7 +167,9 @@ private fun ObdTerminal(
     var selectedUsb by remember { mutableStateOf<UsbDevice?>(null) }
     var paired by remember { mutableStateOf(emptyList<android.bluetooth.BluetoothDevice>()) }
     var btMessage by remember { mutableStateOf("") }
-    val busy by connection.busy.collectAsState()
+    val sessionBusy by connection.busy.collectAsState()
+    var communicationTestRunning by remember { mutableStateOf(false) }
+    val busy = sessionBusy || communicationTestRunning
     val state by connection.state.collectAsState()
     val connected = state is DiagnosticSessionManager.State.Connected
     val discovery = remember { DiscoveryState() }
@@ -204,13 +213,14 @@ private fun ObdTerminal(
             }
             if (accelerator.saving.value) return
         }
-        if (!busy && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        if (!busy && !communicationTestRunning && !connection.busy.value && backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
     var commandText by remember { mutableStateOf("ATI") }
     var nextId by remember { mutableIntStateOf(0) }
     val entries = remember { mutableStateListOf<TerminalEntry>() }
-    fun record(kind: String, value: String) {
-        entries.add(TerminalEntry(nextId++, kind, value, SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date())))
+    fun record(kind: String, value: String, elapsedMs: Long? = null) {
+        entries.add(TerminalEntry(nextId++, kind, value,
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date()), elapsedMs))
     }
 
     @SuppressLint("MissingPermission")
@@ -248,7 +258,7 @@ private fun ObdTerminal(
     }
 
     fun send(cmd: String) {
-        if (!connected || busy || cmd.isBlank()) return
+        if (!connected || busy || communicationTestRunning || connection.busy.value || cmd.isBlank()) return
         if (!DiagnosticCommands.isAllowed(cmd)) {
             record("error", "Command not in read-only console allowlist")
             return
@@ -266,6 +276,38 @@ private fun ObdTerminal(
                 }
             } catch (error: Exception) {
                 record("error", cmd + ": " + (error.message ?: "Unknown error"))
+            }
+        }
+    }
+
+    fun runCommunicationTest() {
+        if (!connected || busy || connection.busy.value || communicationTestRunning) return
+        keyboard?.hide()
+        communicationTestRunning = true
+        scope.launch {
+            try {
+                connection.exclusive {
+                    val file = CommunicationRecordings(context.filesDir).start()
+                    fun persist(kind: String, value: String, elapsedMs: Long?) {
+                        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.ROOT).format(Date())
+                        CommunicationRecordings.append(file, timestamp, kind, value, elapsedMs)
+                        record(kind, value, elapsedMs)
+                    }
+                    persist("status", connection.state.value.description, null)
+                    record("status", "Recording: ${file.name}")
+                    CommunicationTest.run(
+                        request = { cmd, partial ->
+                            commandWithDeadline(cmd, CommunicationTest.COMMAND_TIMEOUT_MS, partial)
+                        },
+                        log = { kind, value, elapsedMs -> persist(kind, value, elapsedMs) },
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                record("error", "Communication test stopped: ${error.message ?: "Unknown error"}")
+            } finally {
+                communicationTestRunning = false
             }
         }
     }
@@ -377,11 +419,20 @@ private fun ObdTerminal(
                 Text("Diagnostic Console", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("OBD diagnostic log", entries.joinToString("\n") { "${it.timestamp} ${it.kind}: ${it.value}" }))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("OBD diagnostic log", entries.joinToString("\n") {
+                        // Escape line endings so each log entry is identifiable on paste.
+                        val raw = it.value.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+                        "${it.timestamp} ${it.kind}${it.timing}: $raw"
+                    }))
                 }, enabled = entries.isNotEmpty()) { Text("Copy") }
             }
             Text(if (connected) "Adapter connected" else state.description, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
             if (!connected) Text("Connect an adapter or simulator to send commands.")
+            OutlinedButton(
+                enabled = connected && !busy,
+                onClick = { runCommunicationTest() },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (communicationTestRunning) "Communication test running…" else "Communication test") }
             HorizontalDivider()
             val listState = rememberLazyListState()
             LaunchedEffect(entries.size) {
@@ -396,12 +447,12 @@ private fun ObdTerminal(
                 items(entries, key = { it.id }) { entry ->
                     val color = when (entry.kind) {
                         "command" -> MaterialTheme.colorScheme.primary
-                        "error" -> MaterialTheme.colorScheme.error
+                        "error", "partial response" -> MaterialTheme.colorScheme.error
                         "status" -> MaterialTheme.colorScheme.secondary
                         else -> MaterialTheme.colorScheme.onBackground
                     }
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Text("${entry.timestamp} ${entry.kind.uppercase()}", style = MaterialTheme.typography.labelSmall, color = color)
+                        Text("${entry.timestamp} ${entry.kind.uppercase()}${entry.timing}", style = MaterialTheme.typography.labelSmall, color = color)
                         Text(entry.value.replace("\r\n", "\n").replace('\r', '\n'), color = color, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
                     }
                 }

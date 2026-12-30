@@ -9,7 +9,7 @@ object DiagnosticCommands {
 
     fun isAllowed(command: String): Boolean {
         val normalized = command.trim().uppercase(Locale.ROOT)
-        return normalized in presets || normalized == "STI" ||
+        return normalized in presets || normalized in setOf("STI", "ATRV", "ATH0") ||
             Regex("01[0-9A-F]{2}").matches(normalized) ||
             Regex("ATSH[0-9A-F]{3}").matches(normalized) ||
             Regex("ATCRA[0-9A-F]{3}").matches(normalized)

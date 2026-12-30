@@ -67,6 +67,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.example.obdlab.obd.DiagnosticCommands
 import com.example.obdlab.obd.CommunicationTest
+import com.example.obdlab.storage.CommunicationRecordings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -286,12 +287,19 @@ private fun ObdTerminal(
         scope.launch {
             try {
                 connection.exclusive {
-                    record("status", connection.state.value.description)
+                    val file = CommunicationRecordings(context.filesDir).start()
+                    fun persist(kind: String, value: String, elapsedMs: Long?) {
+                        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.ROOT).format(Date())
+                        CommunicationRecordings.append(file, timestamp, kind, value, elapsedMs)
+                        record(kind, value, elapsedMs)
+                    }
+                    persist("status", connection.state.value.description, null)
+                    record("status", "Recording: ${file.name}")
                     CommunicationTest.run(
                         request = { cmd, partial ->
                             commandWithDeadline(cmd, CommunicationTest.COMMAND_TIMEOUT_MS, partial)
                         },
-                        log = { kind, value, elapsedMs -> record(kind, value, elapsedMs) },
+                        log = { kind, value, elapsedMs -> persist(kind, value, elapsedMs) },
                     )
                 }
             } catch (error: CancellationException) {
